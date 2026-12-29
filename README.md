@@ -1,201 +1,56 @@
-# 🤖 AI Sales Lead Automation System
+# Lead capture and qualification with n8n and HubSpot
 
-> Fully automated lead qualification & CRM pipeline powered by **GPT-4o** and **n8n**
+A sales team needs a contact record, a reason to follow up and a record of what was sent. This example takes a form submission, asks GPT-4o to qualify the lead and passes the result to HubSpot, Gmail, Slack and Google Sheets.
 
-<img width="1894" height="892" alt="image" src="https://github.com/user-attachments/assets/fde093ed-7562-4f83-9c7b-e50cae1640b0" />
+[Open the n8n workflow](./project4_lead_automation.json) · [See the post-call workflow](https://github.com/i250036-creator/ai-voice-receptionist)
 
+<img width="1894" height="892" alt="Lead capture, qualification and CRM workflow in the n8n editor" src="https://github.com/user-attachments/assets/fde093ed-7562-4f83-9c7b-e50cae1640b0" />
 
----
+## What happens to one enquiry?
 
-## 📌 Overview
+| Step | Behaviour |
+| --- | --- |
+| Capture | The `lead-capture` webhook accepts a POST with a name and email. The validation branch checks for non-empty values. |
+| Qualify | GPT-4o proposes a Hot, Warm or Cold rating, a 1–10 score, a reason, a next action and an email opener. The formatter parses the model output and adds the original form fields. |
+| Record | HubSpot attempts to **create** a contact. Decide how to handle existing addresses before enabling repeat submissions. |
+| Notify | Gmail sends a welcome message and Slack alerts the sales team. |
+| Log | Sheets appends a row to the `Leads` tab. The final node returns the qualification, score and recommended action. |
 
-This project is a **production-ready AI automation workflow** built with n8n that handles the entire sales lead lifecycle — from form submission to CRM entry — without any manual intervention.
+These integrations run in sequence. An earlier write can succeed even when a later step fails. A recommendation is a suggestion for the sales team. This export does not book a meeting or automatically enrol the contact in a campaign.
 
-When a lead submits a form, the system:
-1. Validates the incoming data
-2. Uses **GPT-4o** to score and qualify the lead (Hot / Warm / Cold)
-3. Creates a contact in **HubSpot CRM** with AI-generated notes
-4. Sends a **personalized welcome email** via Gmail
-5. Posts a real-time **Slack alert** to the sales team
-6. Logs everything to **Google Sheets** for reporting
-7. Returns a structured JSON response to the form
+## Try it with test accounts
 
----
+1. Download [project4_lead_automation.json](./project4_lead_automation.json) and import it into n8n. Keep it inactive during setup.
+2. Configure OpenAI, HubSpot, Gmail, Slack and Google Sheets credentials inside n8n. Use a test CRM, an inbox you control and a private Slack channel.
+3. Replace the sample email copy and signature, set your Slack channel and spreadsheet ID, and match the HubSpot properties and allowed lead statuses to your account.
+4. Create a `Leads` tab with these columns in row one.
 
-## 🏗️ Workflow Architecture
-
-```
-[Webhook Trigger]  ──→  [Validate Input]
-                              │
-                    ┌─────────┴──────────┐
-                 Valid                Invalid
-                    │                   │
-         [GPT-4o Qualify]        [Respond 400]
-                    │
-          [Format AI Output]
-                    │
-         ┌──────────┼───────────┬──────────────┐
-         │          │           │              │
-   [HubSpot]   [Gmail]      [Slack]    [Google Sheets]
-         │          │           │              │
-         └──────────┴───────────┴──────────────┘
-                              │
-                       [Respond 200]
+```text
+Name,Email,Company,Budget,Qualification,Score,Reason,Action,Source,Date
 ```
 
----
-
-## ⚙️ Tech Stack
-
-| Tool | Purpose |
-|------|---------|
-| **n8n** | Workflow automation engine |
-| **GPT-4o** | AI lead qualification & personalization |
-| **HubSpot** | CRM contact management |
-| **Gmail (OAuth2)** | Automated welcome emails |
-| **Slack (OAuth2)** | Real-time sales team alerts |
-| **Google Sheets** | Lead reporting & logging |
-| **Webhook** | Form data ingestion |
-
----
-
-## 🧠 AI Lead Qualification Logic
-
-GPT-4o analyzes each lead and returns a structured JSON with:
+5. Start listening on the test webhook. POST the following JSON to the test URL from the Webhook node. Replace the reserved example address with your own test inbox for a delivery check.
 
 ```json
 {
-  "qualification": "Hot",
-  "score": 9,
-  "reason": "High budget, urgent need, and decision maker role.",
-  "recommended_action": "call immediately",
-  "personalized_email_opening": "We noticed you're looking to automate your entire pipeline urgently — that's exactly what we do best at Beyondles."
+  "name": "Alex Reed",
+  "email": "alex@example.com",
+  "company": "Example Studio",
+  "budget": "$2500",
+  "message": "Can you connect our enquiry form to HubSpot this month?",
+  "source": "Website"
 }
 ```
 
-**Scoring Criteria:**
+## Checks before handover
 
-| Tier | Criteria | Action |
-|------|----------|--------|
-| 🔥 **Hot** | High budget + urgent need + decision maker | Call immediately |
-| 🌡️ **Warm** | Some interest, not yet ready to buy | Nurture sequence |
-| ❄️ **Cold** | Low budget or not a decision maker | Add to newsletter |
+- **Missing email or name** — confirm the error branch returns HTTP 400 with `MISSING_FIELDS` and no CRM write.
+- **Complete enquiry** — compare the contact, email recipient, Slack alert, sheet row and HTTP 200 response with the output of `Format Output`. The model score can vary.
+- **Field mapping** — downstream nodes use the current item's fields. If a connector replaces them with its own response, map the required fields directly from `Format Output` before going live.
+- **Retries** — repeat the same test address in a sandbox and check for duplicate contacts or messages. Add an explicit duplicate policy and recovery path before enabling retries.
 
----
-
-## 📋 Node Breakdown
-
-### Node 1 — Webhook Trigger
-Listens for `POST /lead-capture` requests. Accepts JSON payload with lead details.
-
-### Node 2 — Validate Input (IF Node)
-Checks that `name` and `email` fields are present. Returns `400` error if missing.
-
-### Node 3 — GPT-4o Lead Qualify
-Sends lead data to OpenAI with a strict JSON-only prompt. Temperature set to `0.2` for consistent, structured output.
-
-### Node 4 — Format Output (Code Node)
-Parses the AI response, handles JSON errors, and merges lead data with qualification results into a clean unified object.
-
-### Node 5 — HubSpot Create Contact
-Creates or updates the contact in HubSpot CRM with qualification status and AI-generated reason as notes.
-
-### Node 6 — Gmail Welcome Email
-Sends a personalized welcome email using the AI-generated opening line tailored to the lead's message.
-
-### Node 7 — Slack Sales Alert
-Posts a formatted alert to `#sales-leads` channel with lead details, score, and recommended action.
-
-### Node 8 — Google Sheets Log
-Appends a new row to the master leads sheet: Name, Email, Company, Budget, Qualification, Score, Action, Date.
-
-### Node 9 — Respond to Webhook
-Returns `200 OK` with qualification results, or `400` with error details.
+This is a configurable portfolio workflow. Live delivery depends on your credentials, node versions and field mappings.
 
 ---
 
-## 🧪 Testing
-
-Use this sample payload with **Postman** or **curl**:
-
-```bash
-curl -X POST https://your-n8n.com/webhook-test/lead-capture \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Ahmed Khan",
-    "email": "ahmed@acmecorp.com",
-    "company": "Acme Corp",
-    "budget": "$5000",
-    "message": "We need to automate our entire sales pipeline urgently. Looking to start immediately.",
-    "source": "Website Contact Form"
-  }'
-```
-
-**Expected Response:**
-```json
-{
-  "status": "success",
-  "message": "Lead received and processed",
-  "qualification": "Hot",
-  "score": 9
-}
-```
-
----
-
-## 🔐 Credentials Required
-
-| Service | How to Get |
-|---------|-----------|
-| OpenAI API Key | [platform.openai.com](https://platform.openai.com) |
-| HubSpot OAuth | [app.hubspot.com](https://app.hubspot.com) — Free account works |
-| Gmail OAuth2 | Google Cloud Console → Create OAuth credentials |
-| Slack OAuth2 | [api.slack.com](https://api.slack.com) → Create App |
-| Google Sheets OAuth2 | Same Google Cloud project as Gmail |
-
----
-
-## 🚀 Setup Instructions
-
-1. **Clone this repo** and import the `workflow.json` into your n8n instance
-2. Set up all credentials listed above in n8n's credential manager
-3. Update the **Google Sheets ID** in Node 8 with your sheet's ID
-4. Update the **Slack channel** in Node 7 to match your workspace
-5. Activate the workflow
-6. Test using the Postman payload above
-
----
-
-## 📊 What This Demonstrates
-
-- ✅ Multi-service API integration (5 platforms in one workflow)
-- ✅ AI-powered decision making inside automation pipelines
-- ✅ Structured prompt engineering for reliable JSON output
-- ✅ Error handling & input validation
-- ✅ Real-world sales automation use case
-- ✅ Clean, maintainable n8n workflow design
-
----
-
-## 👨‍💻 Built By
-
-**Abdullah** — AI Automation Specialist  
-BS Artificial Intelligence — FAST NUCES Islamabad  
-Stack: n8n · GPT-4o · LangGraph · RAG · Python · APIs  
-
-🔗 [Upwork Profile](#) · [LinkedIn](#) · [Portfolio](#)
-
----
-
-## 📁 Repository Structure
-
-```
-├── workflow.json          # n8n workflow export (import this)
-├── README.md              # You are here
-└── assets/
-    └── workflow-screenshot.png   # Workflow visual
-```
-
----
-
-> 💡 **Portfolio Note:** This project is part of a series of 10-15 AI automation systems built to demonstrate real-world n8n + AI integration skills for freelance clients.
+**[Abdullah Feroz](https://github.com/i250036-creator)** · [Portfolio](https://abdullah-feroz.netlify.app/) · [LinkedIn](https://www.linkedin.com/in/abdullah-feroz-465126379/) · [Upwork](https://www.upwork.com/freelancers/~010e9b5a2a2f1e47c8)
